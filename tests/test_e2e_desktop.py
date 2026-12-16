@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 pytestmark = pytest.mark.e2e
+SHOT_DIR = Path(os.environ.get("DESKVOICE_E2E_SHOTS", "."))
 
 PAGE = """<!doctype html><html><head><title>DeskVoice test</title><style>
 body{font:28px sans-serif;margin:60px;background:#fff}
@@ -46,15 +47,33 @@ def browser_page(tmp_path):
         pytest.skip("no Chromium/Chrome found")
     page = tmp_path / "page.html"
     page.write_text(PAGE)
+    err = open(tmp_path / "chrome.log", "w")
     proc = subprocess.Popen(
         [chrome, "--no-sandbox", "--no-first-run", "--disable-gpu", "--start-maximized",
          "--window-position=0,0", "--window-size=1280,800",
          f"--user-data-dir={tmp_path / 'profile'}", f"--app=file://{page}"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(4)
+        stdout=err, stderr=err)
+
+    # Wait until the page is really on screen (slow CI machines need much longer than a
+    # fast laptop), instead of sleeping a fixed time.
+    from deskvoice.desktop import RealDesktop
+    from deskvoice.screen import RapidOcr, observe
+    desktop, ocr = RealDesktop(), RapidOcr()
+    deadline = time.time() + 40
+    while True:
+        shot = desktop.screenshot()
+        if observe(shot, ocr).find_text("Greeting test"):
+            break
+        if proc.poll() is not None or time.time() > deadline:
+            shot.save(SHOT_DIR / "e2e-startup.png")
+            err.flush()
+            pytest.fail("browser page never appeared on screen; chrome log:\n"
+                        + (tmp_path / "chrome.log").read_text()[-3000:])
+        time.sleep(1)
     yield
     proc.terminate()
     proc.wait(timeout=10)
+    err.close()
 
 
 def test_agent_fills_a_form_in_a_real_browser(browser_page):
@@ -86,7 +105,7 @@ def test_agent_fills_a_form_in_a_real_browser(browser_page):
     after = observe(desktop.screenshot(), ocr)
     texts = [e.text for e in after.elements]
     print("OCR after:", texts)
-    desktop.screenshot().save(os.environ.get("DESKVOICE_E2E_SHOT", "/tmp/deskvoice-e2e.png"))
+    desktop.screenshot().save(SHOT_DIR / "e2e-form.png")
     assert any("Hello, Asha" in t for t in texts)
 
 
@@ -110,7 +129,9 @@ def test_agent_types_hindi_through_the_clipboard(browser_page):
                   Settings(step_delay=0.5), say=said.append, log=lambda *_: None)
     assert agent.run("नाम लिखो", language="hi").ok
     time.sleep(0.5)
-    texts = [e.text for e in observe(desktop.screenshot(), ocr).elements]
+    shot = desktop.screenshot()
+    shot.save(SHOT_DIR / "e2e-hindi.png")
+    texts = [e.text for e in observe(shot, ocr).elements]
     print("OCR after:", texts)
     assert any("len=6" in t.replace(" ", "") for t in texts)
     assert said == ["हो गया"]
