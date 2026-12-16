@@ -40,7 +40,7 @@ class RealDesktop:
         pyautogui.FAILSAFE = True  # slam the mouse into a screen corner to abort
         pyautogui.PAUSE = 0.05
         self._gui = pyautogui
-        self._mss = mss.mss()
+        self._mss = (getattr(mss, "MSS", None) or mss.mss)()
         self.busy = threading.Event()
         shot = self.screenshot()
         logical_w, _ = pyautogui.size()

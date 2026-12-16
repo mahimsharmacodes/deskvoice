@@ -1,0 +1,56 @@
+# DeskVoice configuration. Copy to ~/.deskvoice/config.toml (Windows: C:\Users\<you>\.deskvoice\config.toml)
+# Everything here is optional: with no config file, all roles use the local Ollama model below.
+
+[agent]
+max_steps = 40                 # hard limit of actions per task
+context_budget_tokens = 6000   # above this, the summarizer writes a handoff note
+confirm_risky = true           # ask before send / delete / pay / submit ...
+use_vision = false             # also send screenshots to the executor (needs a vision model)
+step_delay = 0.6               # seconds to wait after each action
+
+[voice]
+hotkey = "ctrl+alt+space"      # press anywhere, then speak
+whisper_model = "small"        # base | small | medium | large-v3  (medium+ is better for Indian languages)
+translate_to_english = true    # also give small models an English translation of your command
+speak = true                   # read replies aloud
+
+# ---------------------------------------------------------------- providers
+# type = "ollama" (local), "openai" (any OpenAI-compatible API) or "gemini".
+# API keys are never written here: name an environment variable with api_key_env.
+# Providers whose key variable isn't set are skipped automatically.
+# Model names change often: check each provider's model list.
+
+[providers.local]
+type = "ollama"
+model = "qwen2.5:7b"           # ollama pull qwen2.5:7b
+base_url = "http://localhost:11434"
+
+[providers.local_vision]
+type = "ollama"
+model = "qwen2.5vl:7b"         # ollama pull qwen2.5vl:7b  (sees icons and any script)
+vision = true
+
+# [providers.gemini]           # free tier: key from Google AI Studio
+# type = "gemini"
+# model = "<a current Gemini Flash model>"
+# api_key_env = "GEMINI_API_KEY"
+
+# [providers.groq]             # free tier: key from console.groq.com
+# type = "openai"
+# base_url = "https://api.groq.com/openai/v1"
+# model = "<a current Groq model>"
+# api_key_env = "GROQ_API_KEY"
+
+# [providers.openrouter]       # models ending in ":free" cost nothing
+# type = "openai"
+# base_url = "https://openrouter.ai/api/v1"
+# model = "<a model id ending in :free>"
+# api_key_env = "OPENROUTER_API_KEY"
+
+# ------------------------------------------------------------------- roles
+# Each role tries its providers in order. When one hits a rate limit or is down,
+# the next one takes over, and the first is retried after a cool-down.
+[roles]
+planner = ["local"]            # e.g. ["gemini", "groq", "local"]
+executor = ["local"]           # e.g. ["local_vision"] with use_vision = true
+summarizer = ["local"]

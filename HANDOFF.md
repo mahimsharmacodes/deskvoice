@@ -1,7 +1,7 @@
 # DeskVoice: project handoff
 
 Paste this file into a new chat (or point the new chat at it) to continue the work.
-Last updated: 2026-12-16.
+Last updated: 2026-12-16 (v0.1 complete and pushed).
 
 ## 1. What we are building
 
@@ -67,114 +67,62 @@ Executor reply format (one action per turn, flat JSON):
 ```
 `target` may be an element id (int) or visible text ("Send").
 
-## 4. Files: status
+## 4. Status: v0.1 is complete
 
-Project root: `deskvoice/` (Python 3.10+, package `deskvoice`).
+All modules are written, tested and pushed to `main` of
+https://github.com/mahimsharmacodes/deskvoice (Python 3.11+, package `deskvoice`).
 
-| File | Status | What it does |
-|---|---|---|
-| `deskvoice/llm/base.py` | done | `Message`, `ProviderError`, `RateLimited`, `LLM` protocol |
-| `deskvoice/llm/ollama.py` | done | Ollama `/api/chat`, JSON mode, images, `list_models()` |
-| `deskvoice/llm/openai_compat.py` | done | Groq / OpenRouter / Mistral / LM Studio (`/chat/completions`) |
-| `deskvoice/llm/gemini.py` | done | Gemini `generateContent` (key in `x-goog-api-key` header) |
-| `deskvoice/llm/router.py` | done | Fallback chain with per-provider cooldown after 429 |
-| `deskvoice/screen.py` | done | `Element`, `Observation` (`describe`, `get`, `find_text`, `png_b64`), `RapidOcr`, `observe()` |
-| `deskvoice/desktop.py` | done | `RealDesktop`: mss screenshots, pyautogui input, HiDPI scale, clipboard paste for non-ASCII, `open_app` via system search, key aliases, `busy` flag |
-| `deskvoice/actions.py` | done | `Action`, `extract_json` (tolerates prose/fences), `parse_action`, `resolve`, `execute` |
-| `deskvoice/safety.py` | **todo** | see 5.1 |
-| `deskvoice/memory.py` | **todo** | see 5.2 |
-| `deskvoice/prompts.py` | **todo** | see 5.3 |
-| `deskvoice/agent.py` | **todo** | see 5.4 |
-| `deskvoice/voice.py` | **todo** | see 5.5 |
-| `deskvoice/config.py` | **todo** | see 5.6 |
-| `deskvoice/cli.py`, `__main__.py`, `__init__.py` | **todo** | see 5.7 |
-| `pyproject.toml`, `config.example.toml`, `README.md`, `LICENSE` | **todo** | see 5.8 |
-| `tests/` | **todo** | see 6 |
+| File | What it does |
+|---|---|
+| `deskvoice/llm/base.py` | `Message`, `ProviderError`, `RateLimited`, `LLM` protocol |
+| `deskvoice/llm/ollama.py` | Ollama `/api/chat`, JSON mode, images, `list_models()` |
+| `deskvoice/llm/openai_compat.py` | Groq / OpenRouter / Mistral / LM Studio (`/chat/completions`) |
+| `deskvoice/llm/gemini.py` | Gemini `generateContent` (key in `x-goog-api-key` header) |
+| `deskvoice/llm/router.py` | Fallback chain with per-provider cooldown after 429 |
+| `deskvoice/screen.py` | `Observation` (numbered elements, `find_text`, `png_b64`), `RapidOcr`, `observe()` |
+| `deskvoice/desktop.py` | `RealDesktop`: mss + pyautogui, HiDPI scale, clipboard paste for non-ASCII, `open_app` via system search |
+| `deskvoice/actions.py` | Action JSON format, tolerant parsing, execution |
+| `deskvoice/safety.py` | `is_risky`, `TakeoverGuard` (mouse moved), `EscListener` |
+| `deskvoice/memory.py` | Step history + summarize-and-hand-off (digest fallback if the summarizer fails) |
+| `deskvoice/prompts.py` | Planner / executor / summarizer prompts, language names |
+| `deskvoice/agent.py` | Plan, then look -> decide -> confirm -> act; re-plan once on fail; repeat detection |
+| `deskvoice/voice.py` | `SilenceDetector`, `record_command`, `Transcriber` (faster-whisper), `Speaker` (pyttsx3), `HotkeyListener` |
+| `deskvoice/config.py` | TOML config -> `Router` per role; skips providers with no API key |
+| `deskvoice/cli.py` | `deskvoice` (voice + hotkey), `chat`, `run`, `doctor`; multilingual yes/no |
+| `README.md`, `config.example.toml`, `LICENSE` (MIT), `.github/workflows/tests.yml` | docs, config template, CI (unit tests on Linux/Windows/macOS + real-screen test on Xvfb) |
 
-## 5. Next steps (in order)
+## 5. What has been verified (and what hasn't)
 
-### 5.1 `safety.py`
-- `RISKY_WORDS`: send, delete, remove, pay, buy, purchase, order, checkout, submit, confirm,
-  transfer, publish, post, uninstall, format, erase, empty trash, sign out, log out, shut down,
-  restart. Also risky keys: `delete`, `shift+delete`.
-- `is_risky(action, obs) -> str | None`: reason if the model set `risky: true`, the clicked
-  element's text contains a risky word, or the keys are risky.
-- `TakeoverGuard(desktop, tolerance=25)`: remember the mouse position after each agent action;
-  before the next one, if the mouse moved more than the tolerance, the user took over -> pause.
-- `stop_event: threading.Event`, set by an Esc listener (pynput). Ignore Esc while
-  `desktop.busy` is set (that's the agent's own key press).
+Verified in the build container:
+- 57 unit tests pass on Python 3.12 and 3.13: action parsing, router fallback + cooldown,
+  memory handoff, risky-action detection, takeover, silence detection with synthetic audio,
+  config loading, multilingual yes/no, provider request formats (HTTP mocked), and full agent
+  runs with a scripted model.
+- 2 real-screen tests pass (Xvfb + real Chromium + real OCR + real mouse/keyboard, scripted model):
+  filling a form and clicking a button; typing Hindi (नमस्ते) through the clipboard.
 
-### 5.2 `memory.py`
-- `Memory(summarizer, budget_tokens=6000, keep_last=4)`: `add(step)`, `text()`,
-  `maybe_compact(task)`. Estimate tokens as chars/4. When over budget, ask the summarizer for
-  a handoff note (goal, done, current screen state, remaining steps, important facts such as
-  names/numbers typed), then keep only the note plus the last `keep_last` steps.
+NOT verified yet (the container had no microphone, no speakers, no model downloads):
+- A real Ollama model driving the agent. Prompts may need tuning once real models run.
+- Microphone recording, Whisper transcription/translation, text-to-speech, the global hotkey.
+- Windows and macOS on real machines (CI runs unit tests there, not the real-screen test).
 
-### 5.3 `prompts.py`
-- `PLANNER_SYSTEM`: write 2-8 short numbered steps for the OS (pass `platform.system()`).
-- `EXECUTOR_SYSTEM`: the JSON format above; rules: one action per reply; prefer keyboard
-  shortcuts and `open_url`/`open_app`; target by element id; after typing in a search box use
-  `enter: true`; set `risky: true` before sending messages, deleting, paying; use `done` with a
-  short message in the user's language; use `ask_user` when information is missing.
-- `SUMMARIZER_SYSTEM`: the handoff note format.
+## 6. Next steps (in order)
 
-### 5.4 `agent.py`
-- `Agent(planner, executor, summarizer, desktop, ocr, settings, confirm, ask, say, log, stop_event)`.
-- `run(task, language=None, task_english=None) -> Result(ok, message, steps)`:
-  1. plan = planner.chat(...)
-  2. loop up to `max_steps`: check stop/takeover -> `observe(desktop.screenshot(), ocr)` ->
-     build messages (system, task + English translation, plan, memory, `obs.describe()`;
-     attach `obs.png_b64()` if the executor supports images and `use_vision` is on) ->
-     `executor.chat(json_mode=True)` -> `parse_action`; on `ActionError` re-ask once with the
-     error -> handle `done` / `fail` (re-plan once, then give up) / `ask_user` -> safety check
-     -> `execute` (or log only in `--dry-run`) -> `memory.add` -> `memory.maybe_compact`.
-  3. If the same action repeats 3 times, add a memory note telling the model to try something else.
-
-### 5.5 `voice.py`
-- `SilenceDetector(sample_rate=16000, silence_seconds=1.2, max_seconds=30)`: `feed(chunk) -> bool`
-  (finished). Energy threshold adapts to the first 0.3s of background noise. Pure numpy, so it
-  can be unit-tested with synthetic audio.
-- `record_command()`: sounddevice `InputStream` + `SilenceDetector`, returns float32 audio.
-- `Transcriber(model_size="small", device="auto", compute_type="int8")` using faster-whisper:
-  `transcribe(audio) -> (text, language)`, `translate(audio) -> english`.
-- `Speaker` with pyttsx3: try to choose a voice matching the language; fall back to default.
-- `HotkeyListener`: pynput `GlobalHotKeys({"<ctrl>+<alt>+<space>": start})` plus an Esc
-  listener for stop.
-- Linux needs `sudo apt install libportaudio2 espeak-ng`.
-
-### 5.6 `config.py`
-- Load TOML (`tomllib`) from `--config`, else `~/.deskvoice/config.toml`, else built-in defaults
-  (all roles on Ollama `qwen2.5:7b`).
-- `[providers.<name>]` with `type = "ollama" | "openai" | "gemini"`, `model`, `base_url`,
-  `api_key_env`, `vision`. Skip providers whose key env var is missing (log it).
-- `[roles] planner/executor/summarizer = [provider names...]` -> `Router` per role.
-- `[agent] max_steps, context_budget_tokens, confirm_risky, use_vision, step_delay`.
-- `[voice] hotkey, whisper_model, translate_to_english, speak`.
-
-### 5.7 `cli.py`
-- `deskvoice` / `deskvoice listen`: hotkey voice mode (main mode).
-- `deskvoice chat`: type commands in the terminal.
-- `deskvoice run "task"`: one task, then exit.
-- `deskvoice doctor`: check Ollama is reachable and models are pulled, screenshot + OCR work,
-  microphone works, Whisper loads.
-- Flags: `--config`, `--dry-run`, `--max-steps`, `--no-speak`, `-v`.
-
-### 5.8 Packaging and docs
-- `pyproject.toml`: deps `httpx pillow mss pyautogui pyperclip rapidocr_onnxruntime pynput numpy`;
-  extra `voice = [faster-whisper, sounddevice, pyttsx3]`; script `deskvoice = deskvoice.cli:main`.
-- Note: on some Debian/Ubuntu Pythons, pyautogui's dependencies fail to build with the system
-  setuptools (`install_layout` error). Fix: use a venv and run `pip install -U pip setuptools wheel` first.
-- README: install (Ollama, `ollama pull qwen2.5:7b`, optionally `qwen2.5vl:7b`), quick start,
-  voice usage, safety controls, config examples, limitations, roadmap.
-
-## 6. Testing plan
-- Unit tests with fakes (no screen needed): `extract_json`/`parse_action`, `Router` fallback +
-  cooldown (fake clock), `Memory` compaction, `is_risky`, `TakeoverGuard`, `SilenceDetector`
-  with synthetic audio, and a full `Agent` run with a scripted fake LLM + fake desktop + fake OCR.
-- End-to-end on Linux with Xvfb: open a local HTML page (text box + button) in a real Chromium
-  window, run the real pipeline (mss + RapidOCR + pyautogui) with a scripted LLM, check that the
-  page changed.
-- Real-model test on your own PC: `ollama pull qwen2.5:7b`, then `deskvoice run "open notepad and type hello"`.
+1. **Try it on your own PC** (Windows): install Ollama, `ollama pull qwen2.5:7b`,
+   `pip install -e ".[voice]"`, run `deskvoice doctor`, then `deskvoice run --dry-run "open notepad"`,
+   then without `--dry-run`, then voice mode. Note every failure.
+2. **Tune the prompts** in `deskvoice/prompts.py` with real models, using what you saw in step 1.
+   Add a few worked examples to `EXECUTOR_SYSTEM` if the model picks wrong actions.
+3. **Windows accessibility tree** (big reliability win): add an element source using Windows UI
+   Automation (e.g. `pywinauto` / `uiautomation`) so buttons and icons without text get names and ids.
+   Merge with OCR elements in `screen.observe`. macOS: AX API; Linux: AT-SPI.
+4. **OCR for more scripts:** RapidOCR/PaddleOCR have recognition models for Devanagari, Arabic,
+   etc. Make the model path configurable in `RapidOcr`.
+5. **Small on-screen overlay** showing "Listening..." / the current step / "Press Esc to stop"
+   (e.g. a tiny always-on-top window), so users don't need the terminal.
+6. **Wake word** ("Hey Desk") as an alternative to the hotkey (e.g. openWakeWord, offline).
+7. **Packaging:** a Windows installer / `pipx` instructions; auto-start on login.
+8. **Speed:** downscale screenshots before OCR, OCR only changed regions, cache plans for common tasks.
 
 ## 7. Known limitations (be honest in the README)
 - Small local models are much weaker than Skydive's model: expect slower, less reliable runs
@@ -183,5 +131,4 @@ Project root: `deskvoice/` (Python 3.10+, package `deskvoice`).
 - RapidOCR's default models read Latin script and Chinese; screens in Hindi, Arabic and other
   scripts need the vision model.
 - Linux: X11 works; Wayland blocks synthetic input and screenshots for most apps.
-- Not tested in the build container: real microphone, Whisper and TTS (no audio device and no
-  model downloads there). Test these on a real PC first.
+- On Linux, pyautogui needs `python3-tk`, and the clipboard needs `xclip` or `xsel`.

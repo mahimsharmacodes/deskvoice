@@ -99,3 +99,11 @@ def test_cli_version(capsys):
     with pytest.raises(SystemExit):
         main(["--version"])
     assert "deskvoice" in capsys.readouterr().out
+
+
+def test_example_config_loads():
+    from pathlib import Path
+    example = Path(__file__).resolve().parent.parent / "config.example.toml"
+    cfg = load_config(example, env={}, log=lambda *_: None)
+    assert [p.name for p in cfg.roles["executor"].chain] == ["local"]
+    assert cfg.voice.hotkey == "ctrl+alt+space"
