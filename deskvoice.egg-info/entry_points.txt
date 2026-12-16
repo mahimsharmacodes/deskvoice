@@ -1,0 +1,2 @@
+[console_scripts]
+deskvoice = deskvoice.cli:main
